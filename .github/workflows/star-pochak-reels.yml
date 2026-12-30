@@ -2,8 +2,11 @@ name: StarPochak 24/7 Cloud Reels
 
 on:
   schedule:
-    # 매일 한국시각(KST = UTC+9) 11:41 / 16:41 / 20:41 (비정각 분으로 크론 지연 최소화, PC 꺼져도 24시간 동작)
-    - cron: "41 2,7,11 * * *"
+    # 매일 한국시각(KST = UTC+9) 하루 6회 (2시간 30분 간격, 비혼잡 분으로 지연 최소화):
+    # 09:11 / 14:11 / 19:11 KST (= 00:11 / 05:11 / 10:11 UTC)
+    - cron: "11 0,5,10 * * *"
+    # 11:41 / 16:41 / 21:41 KST (= 02:41 / 07:41 / 12:41 UTC)
+    - cron: "41 2,7,12 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -15,7 +18,7 @@ on:
           - "false"
           - "true"
       force:
-        description: "120분 중복 슬롯 가드 무시 여부"
+        description: "90분 중복 슬롯 가드 무시 여부"
         required: false
         default: "false"
         type: choice

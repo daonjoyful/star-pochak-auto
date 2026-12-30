@@ -319,7 +319,7 @@ def call_gemini(candidates: list[dict]) -> tuple[dict, dict]:
   2) 본문 1문단 (2~3문장): 언제·어디서·누가·무슨 일이 벌어졌는지 구체적 배경
   3) 본문 2문단 (2~3문장): 기사에 나온 핵심 발언 따옴표("...")와 구체적 숫자·반전 디테일
   4) 본문 3문단 (2~3문장): 주변 반응·결과·앞으로의 일정이나 여파 정리
-  5) 마무리 1줄: 주제 관련 가벼운 질문 한 문장 + "매일 3번 가장 빠른 연예·이슈 릴스를 포착해 드립니다. @star.pochak 팔로우해 두세요." (주의: '댓글' 단어 쓰지 말고 '팔로우' 행동 요청 1개만!)
+  5) 마무리 1줄: 주제 관련 가벼운 질문 한 문장 + "매일 가장 빠른 연예·이슈 릴스를 포착해 드립니다. @star.pochak 팔로우해 두세요." (주의: '댓글' 단어 쓰지 말고 '팔로우' 행동 요청 1개만!)
   6) 해시태그: 맨 아래 정확히 5개 (구체적 인물·프로그램·사건명, #좋아요 #팔로우 #뉴스 #속보 #이슈 #엔터포착 금지)
 
 [4. 절대 금지]
@@ -444,7 +444,7 @@ def sanitize_caption(cap: str, hook: str = "") -> str:
     handle = BRAND["handle"]
     if handle not in text and "팔로우" not in text:
         parts = text.rsplit("\n\n", 1)
-        follow = f"매일 3번 가장 빠른 연예·이슈 릴스를 포착해 드립니다. {handle} 팔로우해 두세요."
+        follow = f"매일 가장 빠른 연예·이슈 릴스를 포착해 드립니다. {handle} 팔로우해 두세요."
         if len(parts) == 2 and parts[1].strip().startswith("#"):
             text = f"{parts[0]}\n\n{follow}\n\n{parts[1]}"
         else:
@@ -518,21 +518,21 @@ def main() -> None:
     load_dotenv_fallback()
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="텔레그램 전송 및 이력 저장 생략")
-    ap.add_argument("--force", action="store_true", help="최근 120분 중복 슬롯 가드 무시")
+    ap.add_argument("--force", action="store_true", help="최근 90분 중복 슬롯 가드 무시")
     ap.add_argument("--max-candidates", type=int, default=10)
     a = ap.parse_args()
 
     today = datetime.now(KST).strftime("%Y-%m-%d")
     history = load_history()
 
-    # 이중 트리거(정시 트리거 + GitHub 크론) 중복 방지 가드: 최근 120분 내 전달 이력이 있으면 조용히 스킵
+    # 이중 트리거(정시 트리거 + GitHub 크론) 중복 방지 가드: 하루 6회(2시간 30분 간격) 기준 최근 90분 내 전달 이력이 있으면 조용히 스킵
     if not a.dry_run and not a.force and history:
         try:
             last_dt = datetime.fromisoformat(str(history[-1].get("delivered_at", "")))
             if last_dt.tzinfo is None:
                 last_dt = last_dt.replace(tzinfo=KST)
             mins_ago = (datetime.now(KST) - last_dt).total_seconds() / 60.0
-            if 0 <= mins_ago < 120:
+            if 0 <= mins_ago < 90:
                 print(f"[중복 슬롯 방지] {mins_ago:.1f}분 전 이미 전달 완료({history[-1].get('title', '')[:30]}) — 이번 실행 생략")
                 return
         except Exception:
