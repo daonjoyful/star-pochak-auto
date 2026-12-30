@@ -518,10 +518,26 @@ def main() -> None:
     load_dotenv_fallback()
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="텔레그램 전송 및 이력 저장 생략")
+    ap.add_argument("--force", action="store_true", help="최근 120분 중복 슬롯 가드 무시")
     ap.add_argument("--max-candidates", type=int, default=10)
     a = ap.parse_args()
 
     today = datetime.now(KST).strftime("%Y-%m-%d")
+    history = load_history()
+
+    # 이중 트리거(정시 트리거 + GitHub 크론) 중복 방지 가드: 최근 120분 내 전달 이력이 있으면 조용히 스킵
+    if not a.dry_run and not a.force and history:
+        try:
+            last_dt = datetime.fromisoformat(str(history[-1].get("delivered_at", "")))
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=KST)
+            mins_ago = (datetime.now(KST) - last_dt).total_seconds() / 60.0
+            if 0 <= mins_ago < 120:
+                print(f"[중복 슬롯 방지] {mins_ago:.1f}분 전 이미 전달 완료({history[-1].get('title', '')[:30]}) — 이번 실행 생략")
+                return
+        except Exception:
+            pass
+
     feed_dir = ROOT / "data" / "feed" / today
     feed_dir.mkdir(parents=True, exist_ok=True)
     num = next_post_number(feed_dir)
@@ -534,7 +550,6 @@ def main() -> None:
     items = raw_hl if isinstance(raw_hl, list) else raw_hl.get("items") or raw_hl.get("headlines") or []
 
     # 2) 매체 균형 + 저작권·지드래곤·중복 필터링 후 안전 원문+고화질 사진 후보 확보
-    history = load_history()
     candidates: list[dict] = []
     for group, title, url in pick_balanced_urls(items, history):
         try:

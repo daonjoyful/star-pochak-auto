@@ -1,11 +1,21 @@
 name: StarPochak 24/7 Cloud Reels
 
 on:
-  # 정시 트리거는 Cloudflare Worker (star-pochak-cron: 매일 KST 11:45 / 16:45 / 20:45 정확 기동)가 workflow_dispatch로 호출
+  schedule:
+    # 매일 한국시각(KST = UTC+9) 11:41 / 16:41 / 20:41 (비정각 분으로 크론 지연 최소화, PC 꺼져도 24시간 동작)
+    - cron: "41 2,7,11 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
         description: "테스트 실행 여부 (true면 텔레그램 전송 안 함)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      force:
+        description: "120분 중복 슬롯 가드 무시 여부"
         required: false
         default: "false"
         type: choice
@@ -58,11 +68,14 @@ jobs:
           FFMPEG_BIN: ffmpeg
           FFPROBE_BIN: ffprobe
         run: |
+          ARGS=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python scripts/auto_reel_pipeline.py --dry-run
-          else
-            python scripts/auto_reel_pipeline.py
+            ARGS="$ARGS --dry-run"
           fi
+          if [ "${{ inputs.force }}" = "true" ]; then
+            ARGS="$ARGS --force"
+          fi
+          python scripts/auto_reel_pipeline.py $ARGS
 
       - name: Commit delivered history (prevents duplicates & 60-day cron pause)
         if: inputs.dry_run != 'true'
