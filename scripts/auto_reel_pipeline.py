@@ -194,14 +194,27 @@ def extract_article_and_images(url: str) -> tuple[str, list[str]]:
     return body[:2600], img_urls[:4]
 
 
+def is_visually_duplicate(im: Image.Image, existing_sigs: list[list[int]]) -> bool:
+    sig = list(im.convert("L").resize((8, 8), Image.BILINEAR).getdata())
+    for prev in existing_sigs:
+        diff = sum(abs(a - b) for a, b in zip(sig, prev)) / len(sig)
+        if diff < 10.0:
+            return True
+    existing_sigs.append(sig)
+    return False
+
+
 def download_valid_images(img_urls: list[str], referer: str, out_dir: Path, prefix: str) -> list[Path]:
     saved: list[Path] = []
+    sigs: list[list[int]] = []
     for idx, iu in enumerate(img_urls, 1):
         try:
             data = http_get(iu, referer=referer, timeout=10)
             im = Image.open(BytesIO(data)).convert("RGB")
             w, h = im.size
             if max(w, h) < 480 or min(w, h) < 300:
+                continue
+            if is_visually_duplicate(im, sigs):
                 continue
             p = out_dir / f"{prefix}_img{idx}.jpg"
             im.save(p, quality=95)
@@ -329,8 +342,8 @@ def frame_cover_image(src_path: Path, out_path: Path) -> None:
         res.crop((x0, y0, x0 + 1080, y0 + 1350)).save(out_path, quality=95)
 
 
-def sanitize_caption(cap: str) -> str:
-    """출처 줄·상투어·과다 해시태그 등 린트 위반 요소를 자동 보정한다."""
+def sanitize_caption(cap: str, hook: str = "") -> str:
+    """출처 줄·첫 줄 길이·과다 해시태그 등 린트 위반 요소를 자동 보정한다."""
     lines = []
     for ln in cap.strip().splitlines():
         if re.match(r"^\s*(출처|사진\s*출처|자료\s*출처|사진제공|기준)\s*[:=]", ln):
@@ -338,6 +351,13 @@ def sanitize_caption(cap: str) -> str:
         lines.append(ln)
     text = "\n".join(lines).strip()
     text = re.sub(r"\n{3,}", "\n\n", text)
+    # 첫 줄이 58자 초과면 짧은 훅 한 줄을 최상단에 분리 삽입
+    first_line = text.split("\n")[0].strip() if text else ""
+    if hook and len(first_line) > 58:
+        h_line = hook.strip()
+        if not h_line.endswith(("?", "!", ".")):
+            h_line += "?"
+        text = f"{h_line}\n\n{text}"
     # 해시태그 최대 5개 강제
     tags = re.findall(r"#[^\s#]+", text)
     if len(tags) > 5:
@@ -529,7 +549,7 @@ def main() -> None:
 
     # 6) 캡션 저장 및 린트 검증 (출처 표시 제외 강제)
     cap_path = feed_dir / f"n{num}_caption.txt"
-    clean_cap = sanitize_caption(str(plan.get("caption") or ""))
+    clean_cap = sanitize_caption(str(plan.get("caption") or ""), hook=hook_txt)
     cap_path.write_text(clean_cap, encoding="utf-8")
     lint = run_cmd([sys.executable, str(ROOT / "scripts" / "caption_lint.py"), str(cap_path), "--fix"], check=False)
     if lint.returncode != 0:
