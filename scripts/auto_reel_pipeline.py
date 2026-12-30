@@ -195,7 +195,7 @@ def extract_article_and_images(url: str) -> tuple[str, list[str]]:
 
 
 def is_visually_duplicate(im: Image.Image, existing_sigs: list[list[int]]) -> bool:
-    sig = list(im.convert("L").resize((8, 8), Image.BILINEAR).getdata())
+    sig = list(im.convert("L").resize((8, 8), Image.BILINEAR).tobytes())
     for prev in existing_sigs:
         diff = sum(abs(a - b) for a, b in zip(sig, prev)) / len(sig)
         if diff < 10.0:
@@ -292,20 +292,23 @@ def call_gemini(candidates: list[dict]) -> dict:
         },
     }).encode("utf-8")
 
-    last_err = None
-    for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    import time as _time
+    errs = []
+    for model in ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest"):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.S)
-            return json.loads(text)
-        except Exception as e:
-            last_err = e
-            continue
-    raise RuntimeError(f"Gemini API 호출 실패: {last_err}")
+        for attempt in range(2):
+            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                text = data["candidates"][0]["content"]["parts"][0]["text"]
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.S)
+                print(f"  [Gemini OK] model={model}")
+                return json.loads(text)
+            except Exception as e:
+                errs.append(f"{model}#{attempt+1}: {e}")
+                _time.sleep(3)
+    raise RuntimeError("Gemini API 호출 실패: " + " | ".join(errs))
 
 
 def frame_cover_image(src_path: Path, out_path: Path) -> None:
