@@ -1,0 +1,32 @@
+name: Security & Syntax Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Python syntax check
+        run: python3 -m py_compile scripts/*.py
+
+      - name: Node.js syntax check
+        run: |
+          for f in lib/*.mjs scripts/*.mjs; do
+            node --check "$f"
+          done
+
+      - name: Open-source security audit
+        run: python3 scripts/security_check.py

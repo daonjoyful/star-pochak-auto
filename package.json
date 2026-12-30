@@ -1,0 +1,28 @@
+{
+  "name": "insta-cardnews-auto",
+  "version": "1.0.0",
+  "description": "Open-source Instagram editorial card-news, breaking-news monitor, copyright-safe news-reel generator, and API auto-publisher with Telegram hold workflow.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "check": "node scripts/publish.mjs --check",
+    "gap": "node scripts/publish.mjs --gap",
+    "due": "node scripts/publish.mjs --due",
+    "stories": "node scripts/publish.mjs --stories",
+    "insights": "node scripts/insights.mjs --limit 200",
+    "refresh-token": "node scripts/refresh-token.mjs",
+    "security-check": "python3 scripts/security_check.py"
+  },
+  "keywords": [
+    "instagram",
+    "cardnews",
+    "reels",
+    "automation",
+    "instagram-graph-api",
+    "telegram",
+    "cloudflare-r2"
+  ]
+}

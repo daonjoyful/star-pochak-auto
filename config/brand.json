@@ -1,0 +1,51 @@
+{
+  "brand_name": "STAR_POCHAK",
+  "display_name": "엔터 포착",
+  "handle": "@star.pochak",
+  "tagline": "Enter · Issues · Star Behind",
+  "footer_cta": "매일 3번 연예·이슈 핵심 포착",
+  "story_cta": "전체 내용은 피드에서",
+  "reel_cta": "팔로우하고 스타 이슈 먼저 보기",
+  "accent_rgb": [255, 198, 92],
+  "accent_bright_rgb": [255, 222, 138],
+  "r2_prefix": "star-pochak",
+  "copyright_guard": {
+    "blocked_media": [
+      "TV조선",
+      "TV CHOSUN",
+      "연합뉴스",
+      "연합뉴스TV",
+      "뉴시스",
+      "뉴스1",
+      "YTN"
+    ],
+    "blocked_domains": [
+      "yna.co.kr",
+      "yonhapnews.co.kr",
+      "newsis.com",
+      "news1.kr",
+      "ytn.co.kr",
+      "tvchosun.com"
+    ],
+    "high_risk_subjects": [
+      "지드래곤",
+      "G-DRAGON",
+      "GD",
+      "권지용"
+    ]
+  },
+  "publishing": {
+    "growth_phase": "reels_first",
+    "reels_first_target_followers": 1000,
+    "reels_first_min_followers": 500,
+    "caption_include_source": false,
+    "daily_max": 3,
+    "card_gap_min": 180,
+    "wait_minutes": 30,
+    "feed_quota_reserve": 30,
+    "story_every_hours": 6,
+    "story_max_per_batch": 2,
+    "max_hashtags": 5,
+    "timezone_offset_hours": 9
+  }
+}

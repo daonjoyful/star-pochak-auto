@@ -1,0 +1,32 @@
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
+.wrangler/
+*.pem
+*.key
+*.p12
+# Private automation repo tracks non-secret config/brand.json & state/delivered_history.json
+
+# Runtime data & media artifacts
+data/
+backups/
+*.mp4
+*.mov
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.wav
+*.mp3
+!docs/assets/*
+
+# Dependencies & caches
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+*.log
