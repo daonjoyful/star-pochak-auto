@@ -1,9 +1,7 @@
 name: StarPochak 24/7 Cloud Reels
 
 on:
-  schedule:
-    # 매일 한국시각(KST = UTC+9) 11:45 / 16:45 / 20:45 자동 실행
-    - cron: "45 2,7,11 * * *"
+  # 정시 트리거는 Cloudflare Worker (star-pochak-cron: 매일 KST 11:45 / 16:45 / 20:45 정확 기동)가 workflow_dispatch로 호출
   workflow_dispatch:
     inputs:
       dry_run:

@@ -1,0 +1,7 @@
+name = "star-pochak-cron"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+# 매일 한국시각(KST = UTC+9) 정확히 11:45:00 / 16:45:00 / 20:45:00 실행
+crons = ["45 2,7,11 * * *"]
