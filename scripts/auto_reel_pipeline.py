@@ -9,6 +9,9 @@ v3 품질 강화(2027-01-02):
   - 포인트 카드 3줄: 한 줄 14~28자(최대 30자), 엔딩 질문 16자 이내
   - 캡션: 200~400자, 한 문장 한 줄 5~8줄 (훅 → 핵심 사실 → 저장할 이유 → 댓글 질문 1개 → 팔로우 안내 → 해시태그 4~5개)
   - 품질 게이트 미달 시 Gemini 자동 재작성(1회) 후 caption_lint.py 통과 확인
+  - 게시: config/brand.json publishing.reel_auto_publish=true 이고 자동 게시 자격증명(IG·R2·Cloudflare)이
+    모두 있으면 인스타그램 릴스로 완전 자동 게시(안전 잠금 통과 시에만) + 텔레그램 확인 알림.
+    설정이 꺼져 있거나 자격증명이 없거나 게시에 실패하면 지금처럼 텔레그램 수동 업로드용으로 전달한다.
 
 Usage:
   python scripts/auto_reel_pipeline.py [--dry-run] [--max-candidates 10]
@@ -54,6 +57,26 @@ SUMMARY_END_RE = re.compile(
 )
 QUOTE_CHARS = ('"', "'", "“", "”", "‘", "’", "「", "」")
 COMMENT_ASK_RE = re.compile(r"댓글|의견|어느\s*쪽|찬반|골라|투표|남겨")
+# 완전 자동 게시에 필요한 자격증명(환경변수, GitHub Actions secrets와 같은 이름).
+# 모두 있을 때만 자동 게시하고, 하나라도 없으면 텔레그램 수동 전달로 안전하게 남긴다.
+REEL_PUBLISH_ENV_KEYS = (
+    "IG_USER_ID",
+    "IG_ACCESS_TOKEN",
+    "R2_BUCKET",
+    "R2_PUBLIC_BASE",
+    "CLOUDFLARE_API_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID",
+)
+
+
+def reel_auto_publish_enabled(env: dict | None = None) -> bool:
+    """릴스 완전 자동 발행을 시도할지 결정한다.
+    config/brand.json publishing.reel_auto_publish=true + 자동 게시 자격증명이 모두 있을 때만 True.
+    """
+    if not bool(BRAND.get("publishing", {}).get("reel_auto_publish", False)):
+        return False
+    source = os.environ if env is None else env
+    return all(str(source.get(key, "")).strip() for key in REEL_PUBLISH_ENV_KEYS)
 
 
 def load_dotenv_fallback() -> None:
@@ -747,15 +770,33 @@ def main() -> None:
         print(f"[DRY-RUN 완료] 릴스={reel_mp4} ({round(reel_mp4.stat().st_size / 1024 / 1024, 2)}MB), 슬라이드={len(slide_paths)}장, 캡션={len(clean_cap)}자")
         return
 
-    # 7) 텔레그램 전달 (자동 발행 절대 금지)
+    # 7) 게시: 설정(reel_auto_publish)+자격증명이 모두 있으면 인스타그램 릴스로 완전 자동 게시를 시도한다.
+    #    publish.mjs --reel 안전 잠금(caption_lint FAIL·금지어·하루 한도·발행 간격)을 통과한 경우에만 게시된다.
+    #    자동 게시를 못 하면(설정 꺼짐·자격증명 없음·게시 실패) 지금처럼 텔레그램 수동 업로드용으로 전달한다.
     music_hint = str(plan.get("music_hint") or "트렌디한 K-POP · 밝은 예능 브금 (무음 릴스이므로 인스타 트렌딩 음원 100% 볼륨 추천)")
-    run_cmd([
-        "node", str(ROOT / "scripts" / "publish.mjs"),
-        "--dir", str(feed_dir),
-        "--n", str(num),
-        "--deliver", "--reel-only",
-        "--music", music_hint,
-    ])
+    auto_published = False
+    posted_marker = feed_dir / f"n{num}_reel.posted.json"
+    if reel_auto_publish_enabled():
+        r = run_cmd([
+            "node", str(ROOT / "scripts" / "publish.mjs"),
+            "--dir", str(feed_dir),
+            "--n", str(num),
+            "--reel",
+        ], check=False)
+        auto_published = posted_marker.exists()
+        if not auto_published:
+            print(f"[자동 게시 안 됨] publish.mjs 종료코드 {r.returncode} — 텔레그램 수동 업로드용 전달로 전환합니다.")
+    else:
+        print("[자동 게시 꺼짐] reel_auto_publish 설정 또는 자동 게시 자격증명(IG·R2·Cloudflare)이 없어 텔레그램 전달로 진행합니다.")
+
+    if not auto_published:
+        run_cmd([
+            "node", str(ROOT / "scripts" / "publish.mjs"),
+            "--dir", str(feed_dir),
+            "--n", str(num),
+            "--deliver", "--reel-only",
+            "--music", music_hint,
+        ])
 
     # 8) 중복 방지 이력 저장
     history.append({
@@ -767,7 +808,7 @@ def main() -> None:
         "keywords": [str(k) for k in (plan.get("keywords") or [])[:5]],
     })
     save_history(history)
-    print(f"=== 완료: {today} n{num} 릴스 텔레그램 전달 및 이력 저장 성공 ===")
+    print(f"=== 완료: {today} n{num} 릴스 {'인스타 자동 게시' if auto_published else '텔레그램 전달'} 및 이력 저장 성공 ===")
 
 
 if __name__ == "__main__":

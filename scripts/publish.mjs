@@ -10,6 +10,8 @@
  *   --dir <폴더> --n <번호> --preview --reel-only  릴스 전용 미리보기 등록
  *   --dir <폴더> --n <번호> --deliver [--music "..."]  모바일 수동 업로드용 텔레그램 전달 (음원 추가용, 자동 게시 안 함)
  *   --dir <폴더> --n <번호> --deliver --reel-only [--music "..."]  릴스 모바일 수동 업로드용 전달
+ *   --dir <폴더> --n <번호> --reel       릴스 즉시 자동 게시 — 안전 잠금(caption_lint FAIL·금지어·하루 한도·발행 간격) 통과 시에만 게시
+ *   --dir <폴더> --n <번호> --reel --reel-gate-only  게시 없이 안전 잠금만 검사 (테스트용)
  *   --due                          대기건 자동 게시 (텔레그램 '보류' 시 중단)
  *   --stories [--dry-run]          최근 게시 카드뉴스 표지 9:16 스토리 자동 게시
  */
@@ -38,6 +40,8 @@ const MAX_HASHTAGS = PUB.max_hashtags ?? 5;
 const REEL_MAX_PER_DAY = 5;
 const REEL_EVERY_MS = 120 * 60e3;
 const PYTHON_BIN = resolvePythonBin();
+// 중복 방지·일일 한도 이력(저장소에 커밋되어 클라우드 실행 사이에도 유지됨). 테스트에서는 환경변수로 경로를 바꾼다.
+const HISTORY_FILE = process.env.DELIVERED_HISTORY_FILE?.trim() || path.join(ROOT, "state", "delivered_history.json");
 
 const localDay = (daysAgo = 0) => new Date(Date.now() + TZ_OFFSET_MS - daysAgo * 86400e3).toISOString().slice(0, 10);
 const localHour = () => new Date(Date.now() + TZ_OFFSET_MS).getUTCHours();
@@ -237,6 +241,73 @@ function todayCount() {
     return keys.size;
 }
 
+function historyEntries() {
+    if (!fs.existsSync(HISTORY_FILE)) return [];
+    try {
+        const j = JSON.parse(fs.readFileSync(HISTORY_FILE, "utf8"));
+        return Array.isArray(j) ? j : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * 릴스 자동 게시 안전 잠금(하드 스톱) — 업로드·Instagram Graph API 호출 전에 검사한다.
+ * ① caption_lint.py FAIL (논란·사생활 금지어, 뉴스 요약문 훅, 저작권 주의 매체, 고위험 인물, 해시태그 등)
+ * ② 훅·캡션에 topic_policy.blocklist 금지어 포함
+ * ③ 하루 게시 한도(publishing.daily_max) 이상
+ * ④ 마지막 게시·전달 뒤 최소 간격(publishing.card_gap_min) 미달
+ * 하나라도 걸리면 종료 코드 1로 즉시 멈춘다(게시 안 함).
+ */
+function assertReelPublishAllowed(num, capPath, hookPath) {
+    try {
+        execFileSync(PYTHON_BIN, [path.join(ROOT, "scripts", "caption_lint.py"), capPath], { stdio: "inherit" });
+    } catch {
+        console.error(`⛔ 자동 게시 차단: caption_lint FAIL — n${num} 캡션이 기준을 통과하지 못해 인스타에 올리지 않았어요.`);
+        process.exit(1);
+    }
+    const hookText = fs.existsSync(hookPath) ? fs.readFileSync(hookPath, "utf8").trim() : "";
+    const checked = `${fs.readFileSync(capPath, "utf8")}\n${hookText}`;
+    const blocked = [...new Set((BRAND.topic_policy?.blocklist || []).filter((w) => w && checked.includes(w)))];
+    if (blocked.length) {
+        console.error(`⛔ 자동 게시 차단: 논란·사생활 금지어(${blocked.join(", ")}) 포함 — n${num}을 인스타에 올리지 않았어요.`);
+        process.exit(1);
+    }
+    const today = localDay(0);
+    const hist = historyEntries();
+    const histToday = hist.filter((h) => h.date === today || String(h.delivered_at || "").slice(0, 10) === today).length;
+    const postedToday = Math.max(todayCount(), histToday);
+    if (postedToday >= DAILY_MAX) {
+        console.error(`⛔ 자동 게시 차단: 오늘 ${postedToday}건(하루 최대 ${DAILY_MAX}건) — 하루 한도`);
+        process.exit(1);
+    }
+    let last = 0;
+    for (const k of [0, 1]) {
+        const dd = path.join(BASE, localDay(k));
+        if (!fs.existsSync(dd)) continue;
+        for (const f of fs.readdirSync(dd).filter((x) => /^n\d+(?:_reel)?\.(posted|pending|delivered)\.json$/.test(x))) {
+            if (f.includes("pending") && fs.existsSync(path.join(dd, f.replace("pending.json", "HOLD")))) continue;
+            try {
+                const j = JSON.parse(fs.readFileSync(path.join(dd, f), "utf8"));
+                last = Math.max(last, Date.parse(j.at) || 0);
+            } catch {
+                // 기록 파일을 읽을 수 없으면 건너뜀 (다른 기록으로 판단)
+            }
+        }
+    }
+    for (const h of hist.slice(-10)) {
+        const t = Date.parse(h.delivered_at || "");
+        if (Number.isFinite(t)) last = Math.max(last, t);
+    }
+    if (last) {
+        const mins = Math.floor((Date.now() - last) / 60000);
+        if (mins < CARD_GAP_MIN) {
+            console.error(`⛔ 자동 게시 차단: 마지막 게시 뒤 ${mins}분(최소 ${CARD_GAP_MIN}분 간격 필요) — 간격 미달`);
+            process.exit(1);
+        }
+    }
+}
+
 function hookOf(dirPath, num) {
     const hookFile = path.join(dirPath, `n${num}_hook.txt`);
     const capFile = path.join(dirPath, `n${num}_caption.txt`);
@@ -382,7 +453,14 @@ if (flag("reel")) {
         console.log(`릴스 거부: n${num}은 카드뉴스로 이미 올렸거나 대기 중`);
         process.exit(0);
     }
-    const caption = fs.readFileSync(f(`n${num}_caption.txt`), "utf8").trim();
+    const capPath = f(`n${num}_caption.txt`);
+    if (!fs.existsSync(capPath)) throw new Error(`캡션 파일이 없습니다: n${num}_caption.txt`);
+    assertReelPublishAllowed(num, capPath, f(`n${num}_hook.txt`));
+    if (flag("reel-gate-only")) { console.log("릴스 게시 안전 잠금 통과"); process.exit(0); }
+    if (!fs.existsSync(f(`n${num}_reel.mp4`)) || fs.statSync(f(`n${num}_reel.mp4`)).size === 0) {
+        throw new Error(`릴스 영상이 없습니다: n${num}_reel.mp4`);
+    }
+    const caption = fs.readFileSync(capPath, "utf8").trim();
     const url = await putPublic(`${R2_PREFIX}/${path.basename(d)}/n${num}/n${num}_reel.mp4`, f(`n${num}_reel.mp4`), "video/mp4");
     exitIfCooling("릴스");
     await exitIfNoQuota("릴스");
@@ -402,7 +480,22 @@ if (flag("reel")) {
     state.done[`${path.basename(d)}/n${num}`] = new Date().toISOString();
     state.last_at = state.last_at && Date.parse(state.last_at) > Date.now() - 3600e3 ? state.last_at : new Date().toISOString();
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 1));
-    await tg("sendMessage", { chat_id: tgChat(), text: `🎬 ${DISPLAY} 릴스 게시됨 (n${num})\n${caption.split("\n")[0].slice(0, 80)}\n${result.permalink}` }).catch(() => {});
+    // 게시 직후 텔레그램 확인 알림: 영상 사본 + 캡션 + 게시 링크 (문제가 있으면 인스타 앱에서 바로 삭제할 수 있게).
+    // 알림 전송이 실패해도 이미 게시된 릴스에는 영향이 없게 조용히 넘긴다.
+    try {
+        const copyForm = new FormData();
+        copyForm.set("chat_id", tgChat());
+        copyForm.set("video", new Blob([fs.readFileSync(f(`n${num}_reel.mp4`))], { type: "video/mp4" }), `n${num}_reel.mp4`);
+        await tgChecked("sendVideo", copyForm);
+        await sleepMs(1100);
+        await tgChecked("sendMessage", { chat_id: tgChat(), text: caption.slice(0, 4000) });
+    } catch (err) {
+        console.warn(`게시 후 텔레그램 사본 전송 실패(게시는 완료됨): ${redactSecrets(err?.message || err)}`);
+    }
+    await tg("sendMessage", {
+        chat_id: tgChat(),
+        text: `🎬 ${DISPLAY} 릴스 자동 게시 완료 (n${num})\n${result.permalink}\n위 영상·캡션은 확인용 사본이에요. 문제가 있으면 인스타 앱에서 바로 삭제하면 돼요.`,
+    }).catch(() => {});
     console.log(`릴스 게시 완료: ${result.permalink}`);
     process.exit(0);
 }

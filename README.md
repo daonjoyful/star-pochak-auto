@@ -22,6 +22,7 @@ LLM 호출 없이 가볍게 속보를 감시하고, **Pillow + FFmpeg**로 **4:5
    - [Step 6. 캡션 린트 점검](#step-6-캡션-린트-점검)
    - [Step 7. 텔레그램 미리보기 → 10분 보류 → 자동 게시](#step-7-텔레그램-미리보기--10분-보류--자동-게시)
    - [Step 8. 성과 수집 & 60일 토큰 자동 갱신](#step-8-성과-수집--60일-토큰-자동-갱신)
+   - [Step 9. 릴스 완전 자동 게시 (안전 잠금)](#step-9-릴스-완전-자동-게시-안전-잠금)
 5. [폴더·파일 네이밍 규칙](#5-폴더파일-네이밍-규칙)
 6. [내장 보안 및 저작권 가드](#6-내장-보안-및-저작권-가드)
 7. [자주 묻는 질문 (FAQ)](#7-자주-묻는-질문-faq)
@@ -294,6 +295,24 @@ npm run refresh-token
 ```
 
 정기 크론(Cron) 및 macOS `launchd` 등록 예시는 [docs/SETUP.md](docs/SETUP.md#6-정기-실행-cron-예시)를 참고하세요.
+
+---
+
+### Step 9. 릴스 완전 자동 게시 (안전 잠금)
+
+`config/brand.json`의 `publishing.reel_auto_publish`가 `true`이고 자동 게시 자격증명이 모두 환경변수로 있을 때, `scripts/auto_reel_pipeline.py`는 릴스를 텔레그램으로 보내는 대신 **인스타그램 릴스로 바로 게시**합니다(`publish.mjs --reel`). 게시 직후에는 같은 영상·캡션·게시 링크를 텔레그램으로 보내 확인·삭제를 돕습니다.
+
+자동 게시 전에는 **하드 스톱 안전 잠금**(`publish.mjs`의 `assertReelPublishAllowed`)이 먼저 돌고, 하나라도 걸리면 업로드·Graph API 호출 없이 종료 코드 1로 멈춥니다.
+
+- `caption_lint.py` FAIL (논란·사생활 금지어, 뉴스 요약문 첫 줄, 저작권 주의 매체, 고위험 인물, 해시태그 규칙 등)
+- 훅(`n<N>_hook.txt`)·캡션에 `topic_policy.blocklist` 금지어 포함
+- 하루 게시 한도 `publishing.daily_max`(3건) 초과 (`state/delivered_history.json` + `data/feed/<날짜>/` 기록 합산)
+- 직전 게시·전달 뒤 최소 간격 `publishing.card_gap_min`(180분) 미달
+
+자동 게시를 못 하면(설정 꺼짐 · 자격증명 없음 · 게시 실패 · 안전 잠금 차단) 지금처럼 텔레그램 수동 업로드용 전달로 돌아갑니다.
+
+클라우드(GitHub Actions)에서 자동 게시하려면 `.github/workflows/star-pochak-reels.yml`에 아래 secrets 전달과 Wrangler 설치가 필요합니다:
+`IG_USER_ID`, `IG_ACCESS_TOKEN`, `R2_BUCKET`, `R2_PUBLIC_BASE`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
 
 ---
 

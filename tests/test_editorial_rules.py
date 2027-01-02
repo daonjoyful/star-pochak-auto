@@ -6,12 +6,18 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+KST = timezone(timedelta(hours=9))
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -223,6 +229,138 @@ class CaptionLintTest(unittest.TestCase):
         code, out = self._run("\n".join(lines))
         self.assertEqual(code, 1, out)
         self.assertIn("뉴스 요약문", out)
+
+
+class ReelAutoPublishGateTest(unittest.TestCase):
+    """릴스 자동 게시 안전 잠금(publish.mjs --reel): caption_lint FAIL·금지어·하루 한도·발행 간격이면 게시하지 않는다."""
+
+    def setUp(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node 실행 파일이 없어 publish.mjs 게이트 테스트를 건너뜁니다")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.data_dir = self.tmp / "data"
+        self.data_dir.mkdir()
+        self.history = self.tmp / "history.json"
+        self.history.write_text("[]", encoding="utf-8")
+        self.feed_dir = ROOT / "data" / "feed" / f"_gate_test_{uuid.uuid4().hex[:8]}"
+        self.feed_dir.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(self._cleanup)
+
+    def _cleanup(self):
+        shutil.rmtree(self.feed_dir, ignore_errors=True)
+        self._tmp.cleanup()
+        for parent in (ROOT / "data" / "feed", ROOT / "data"):
+            try:
+                parent.rmdir()  # 비어 있을 때만 지워짐(다른 데이터가 있으면 그대로)
+            except OSError:
+                pass
+
+    def _write_feed(self, caption: str, hook: str = '"오래전부터 알고 지냈어요" 박보영·공명?') -> None:
+        (self.feed_dir / "n1_caption.txt").write_text(caption + "\n", encoding="utf-8")
+        (self.feed_dir / "n1_hook.txt").write_text(hook + "\n", encoding="utf-8")
+
+    def _gate(self) -> subprocess.CompletedProcess:
+        env = dict(os.environ)
+        env.update({
+            "TZ": "Asia/Seoul",
+            "PYTHON_BIN": sys.executable,
+            "DATA_DIR": str(self.data_dir),
+            "DELIVERED_HISTORY_FILE": str(self.history),
+        })
+        return subprocess.run(
+            [shutil.which("node"), str(SCRIPTS / "publish.mjs"), "--reel", "--reel-gate-only",
+             "--dir", str(self.feed_dir), "--n", "1"],
+            capture_output=True, text=True, env=env, cwd=ROOT,
+        )
+
+    def test_valid_caption_passes_gate(self):
+        self._write_feed(GOOD_CAPTION)
+        r = self._gate()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("안전 잠금 통과", r.stdout)
+
+    def test_controversy_caption_blocks_publish(self):
+        self._write_feed(GOOD_CAPTION.replace("열애 인정?", "열애 인정? 사생활 논란까지?"))
+        r = self._gate()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("자동 게시 차단", r.stderr)
+        self.assertIn("caption_lint FAIL", r.stderr)
+        self.assertFalse((self.feed_dir / "n1_reel.posted.json").exists())
+
+    def test_summary_first_line_blocks_publish(self):
+        lines = GOOD_CAPTION.split("\n")
+        lines[0] = "박보영·공명 열애 소식이 전해졌습니다."
+        self._write_feed("\n".join(lines))
+        r = self._gate()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("caption_lint FAIL", r.stderr)
+
+    def test_hook_blocklist_blocks_publish(self):
+        self._write_feed(GOOD_CAPTION, hook="마약 혐의 터진 배우?")
+        r = self._gate()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("논란·사생활 금지어", r.stderr)
+
+    def test_daily_max_blocks_publish(self):
+        self._write_feed(GOOD_CAPTION)
+        today = datetime.now(KST).strftime("%Y-%m-%d")
+        entries = [
+            {"date": today, "delivered_at": f"{today}T0{i}:00:00+09:00", "title": f"t{i}", "url": f"u{i}"}
+            for i in range(1, 4)
+        ]
+        self.history.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+        r = self._gate()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("하루 한도", r.stderr)
+
+    def test_card_gap_blocks_publish(self):
+        self._write_feed(GOOD_CAPTION)
+        recent = (datetime.now(KST) - timedelta(minutes=30)).isoformat(timespec="seconds")
+        self.history.write_text(
+            json.dumps([{"date": recent[:10], "delivered_at": recent, "title": "t", "url": "u"}], ensure_ascii=False),
+            encoding="utf-8",
+        )
+        r = self._gate()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("간격 미달", r.stderr)
+
+    def test_yesterdays_history_does_not_block(self):
+        self._write_feed(GOOD_CAPTION)
+        yesterday = (datetime.now(KST) - timedelta(days=1)).isoformat(timespec="seconds")
+        entries = [{"date": yesterday[:10], "delivered_at": yesterday, "title": f"t{i}", "url": f"u{i}"} for i in range(3)]
+        self.history.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+        r = self._gate()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("안전 잠금 통과", r.stdout)
+
+
+class ReelAutoPublishConfigTest(unittest.TestCase):
+    def test_brand_reel_auto_publish_enabled(self):
+        brand = json.loads((ROOT / "config" / "brand.json").read_text(encoding="utf-8"))
+        self.assertIs(brand["publishing"].get("reel_auto_publish"), True)
+
+    def test_pipeline_requires_all_publish_credentials(self):
+        self.assertEqual(
+            set(pipeline.REEL_PUBLISH_ENV_KEYS),
+            {"IG_USER_ID", "IG_ACCESS_TOKEN", "R2_BUCKET", "R2_PUBLIC_BASE", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"},
+        )
+        full = {k: "x" for k in pipeline.REEL_PUBLISH_ENV_KEYS}
+        self.assertTrue(pipeline.reel_auto_publish_enabled(full))
+        self.assertFalse(pipeline.reel_auto_publish_enabled({}))
+        for key in pipeline.REEL_PUBLISH_ENV_KEYS:
+            partial = dict(full)
+            partial[key] = ""
+            self.assertFalse(pipeline.reel_auto_publish_enabled(partial), key)
+
+    def test_pipeline_auto_publish_off_when_config_false(self):
+        original = pipeline.BRAND["publishing"].get("reel_auto_publish")
+        try:
+            pipeline.BRAND["publishing"]["reel_auto_publish"] = False
+            self.assertFalse(pipeline.reel_auto_publish_enabled({k: "x" for k in pipeline.REEL_PUBLISH_ENV_KEYS}))
+        finally:
+            pipeline.BRAND["publishing"]["reel_auto_publish"] = original
 
 
 if __name__ == "__main__":

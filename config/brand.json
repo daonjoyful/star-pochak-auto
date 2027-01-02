@@ -62,6 +62,7 @@
     "reels_first_target_followers": 1000,
     "reels_first_min_followers": 500,
     "caption_include_source": false,
+    "reel_auto_publish": true,
     "daily_max": 3,
     "card_gap_min": 180,
     "wait_minutes": 30,

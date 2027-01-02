@@ -38,6 +38,8 @@ REQUIRED_GUARDS: list[tuple[str, str, str]] = [
     ("scripts/brand_config.py", r"validate_public_url", "brand_config.py에 SSRF 방지(validate_public_url)가 있어야 합니다."),
     ("scripts/clip_reel.py", r"COPYRIGHT_BLOCK_RULES", "clip_reel.py에 방송사·음원 저작권 차단 가드가 있어야 합니다."),
     ("scripts/clip_reel.py", r"validate_public_url", "clip_reel.py에 URL SSRF 검증 호출이 있어야 합니다."),
+    ("scripts/publish.mjs", r"assertReelPublishAllowed", "publish.mjs에 릴스 자동 게시 안전 잠금(assertReelPublishAllowed)이 있어야 합니다."),
+    ("scripts/publish.mjs", r"caption_lint\.py", "publish.mjs의 자동 게시가 caption_lint를 호출해야 합니다."),
 ]
 
 
