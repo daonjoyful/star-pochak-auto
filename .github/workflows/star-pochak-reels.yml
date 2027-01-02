@@ -2,11 +2,11 @@ name: StarPochak 24/7 Cloud Reels
 
 on:
   schedule:
-    # 매일 한국시각(KST = UTC+9) 하루 6회 (2시간 30분 간격, 비혼잡 분으로 지연 최소화):
-    # 09:11 / 14:11 / 19:11 KST (= 00:11 / 05:11 / 10:11 UTC)
-    - cron: "11 0,5,10 * * *"
-    # 11:41 / 16:41 / 21:41 KST (= 02:41 / 07:41 / 12:41 UTC)
-    - cron: "41 2,7,12 * * *"
+    # 매일 한국시각(KST = UTC+9) 하루 2회 (비혼잡 분으로 지연 최소화):
+    # 오전 09:11 KST (= 00:11 UTC)
+    - cron: "11 0 * * *"
+    # 낮 12:11 KST (= 03:11 UTC)
+    - cron: "11 3 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
