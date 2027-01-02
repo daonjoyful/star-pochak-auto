@@ -34,13 +34,36 @@
       "권지용"
     ]
   },
+  "topic_policy": {
+    "entertainment_only": true,
+    "blocklist": [
+      "사생활",
+      "폭로",
+      "불륜",
+      "성범죄",
+      "성폭행",
+      "폭행",
+      "마약",
+      "음주운전",
+      "사기",
+      "피소",
+      "채무",
+      "이혼",
+      "학폭",
+      "학교폭력",
+      "의혹",
+      "논란",
+      "고소",
+      "재판"
+    ]
+  },
   "publishing": {
     "growth_phase": "reels_first",
     "reels_first_target_followers": 1000,
     "reels_first_min_followers": 500,
     "caption_include_source": false,
-    "daily_max": 6,
-    "card_gap_min": 120,
+    "daily_max": 3,
+    "card_gap_min": 180,
     "wait_minutes": 30,
     "feed_quota_reserve": 30,
     "story_every_hours": 6,

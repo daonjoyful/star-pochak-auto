@@ -1,7 +1,9 @@
 """
-뉴스 카드뉴스용 헤드라인 수집 (2026-10-26 사용자: "경제 이슈로 하루 2개, 네이버·네이트 헤드라인(정치·사회·주식·경제) 위주").
-네이버 뉴스 섹션(정치 100 · 경제 101 · 사회 102 · 증권 101/258)과 네이트 관심 랭킹(정치·경제·사회)의 제목·링크를 모아
-data/feed/<날짜>/headlines.json 에 저장한다. 고르는 일(경제와 닿는 이슈 2개)은 작업자가 한다.
+@star.pochak 릴스용 연예 헤드라인 수집 (연예 전용 100%).
+SBS 연예 · 스포츠동아 연예 · 조선 연예 RSS와 네이트 연예 랭킹의 제목·링크를 모아
+data/feed/<날짜>/headlines.json 에 저장한다.
+생활·문화(103)·사회(102)·네이트 사회 등 연예 밖 수집원은 제외했고,
+주의 매체사 5곳·고위험 인물(지드래곤)과 함께 논란·사생활 키워드(config/brand.json topic_policy.blocklist)도 거른다.
 
 Usage: python3 scripts/headlines.py [--date 2026-10-26]
 """
@@ -28,16 +30,25 @@ HIGH_RISK_PAT = re.compile(
 
 ROOT = Path(__file__).resolve().parent.parent
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
-# 저작권 주의 매체사(TV조선·연합뉴스·뉴시스·뉴스1·YTN) 제외
+# 연예 전용 수집원(생활·문화·사회 수집원 제거) — 저작권 주의 매체사(TV조선·연합뉴스·뉴시스·뉴스1·YTN) 제외
 SOURCES = [
     ("RSS", "연예·SBS", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=14"),
     ("RSS", "연예·스포츠동아", "https://rss.donga.com/sportsdonga/entertainment.xml"),
     ("RSS", "연예·조선", "https://www.chosun.com/arc/outboundfeeds/rss/category/entertainments/?outputType=xml"),
     ("네이트", "연예", "https://news.nate.com/rank/interest?sc=ent"),
-    ("네이버", "생활·문화", "https://news.naver.com/section/103"),
-    ("네이버", "사회", "https://news.naver.com/section/102"),
-    ("네이트", "사회", "https://news.nate.com/rank/interest?sc=soc"),
 ]
+
+# 논란·사생활·수사 소재 차단어(저작권 5원칙 #4) — 중립·긍정(열애·결혼·컴백·캐스팅·수상·흥행·공식 발표)은 통과
+TOPIC_POLICY = _B.get("topic_policy", {})
+CONTROVERSY_BLOCKLIST = tuple(TOPIC_POLICY.get("blocklist") or (
+    "사생활", "폭로", "불륜", "성범죄", "성폭행", "폭행", "마약", "음주운전", "사기", "피소",
+    "채무", "이혼", "학폭", "학교폭력", "의혹", "논란", "고소", "재판",
+))
+
+
+def has_controversy(text: str) -> bool:
+    t = text or ""
+    return any(w in t for w in CONTROVERSY_BLOCKLIST)
 
 
 def is_blocked_media(url: str, press: str = "") -> bool:
@@ -56,6 +67,9 @@ def is_blocked(title: str, url: str, press: str = "") -> bool:
     # 고위험 인물(지드래곤 등)은 단독(주어) 주제만 수집에서 제외하고, 타 배우 기사의 보조 언급은 허용
     t = (title or "").strip()
     if re.match(r"^(?:\[[^\]]+\]\s*)?(?:" + HIGH_RISK_PAT.pattern + r")", t, re.I):
+        return True
+    # 논란·사생활·수사 소재는 수집 단계에서 제외
+    if has_controversy(t):
         return True
     return False
 

@@ -1,5 +1,5 @@
 """
-카드뉴스 카드뉴스 → 릴스(9:16, 1080x1920, 8~14초) — 2026-11-18 사용자 "릴스도 같이 올리고".
+카드뉴스 카드뉴스 → 릴스(9:16, 1080x1920, 15~19초) — 2026-11-18 사용자 "릴스도 같이 올리고".
 조회수 분석(10월 말): 뉴스 릴스 1,700~2,600회·도달≈조회(비팔로워 추천) vs 카드뉴스 ~1,000회.
 카드(표지 + 정리 카드)를 story_frame.py 9:16 틀에 넣고 장마다 넘김(0.3초 밀어내기) + 저작권 없는 배경음(assets/bgm, Pixabay·Content ID 없음).
 글자는 y 250~1600 안(릴스 하단 캡션·오른쪽 버튼에 안 가림). 1장(표지)은 움직이지 않는 사진 그대로 — 영상 효과는 넘김뿐.
@@ -25,8 +25,8 @@ ap.add_argument("--bgm", default="")
 ap.add_argument("--bgm-start", type=float, default=8)
 ap.add_argument("--cover", type=float, default=3.0)     # 1장 표지 노출(초)
 ap.add_argument("--each", type=float, default=3.3)      # 중간 포토·본문 장당 노출(초)
-ap.add_argument("--summary", type=float, default=4.2)   # 텍스트 요약 카드(끝에서 두 번째 장) 노출(초)
-ap.add_argument("--ending", type=float, default=2.6)    # 마지막 팔로우 엔딩 카드 노출(초)
+ap.add_argument("--summary", type=float, default=5.0)   # 텍스트 요약 카드(끝에서 두 번째 장) 노출(초) — 포인트 3줄 읽을 여유
+ap.add_argument("--ending", type=float, default=3.5)    # 마지막 팔로우 엔딩 카드 노출(초) — 댓글 질문 읽을 여유
 ap.add_argument("--durs", default="")                   # 장별 수동 초 지정 (예: "3.0,3.3,3.5,4.2,2.6")
 a = ap.parse_args()
 
@@ -47,7 +47,7 @@ if a.durs.strip():
     parsed = [float(x.strip()) for x in a.durs.split(",") if x.strip()]
     durs = [parsed[i] if i < len(parsed) else a.each for i in range(len(frames))]
 elif len(frames) >= 5:
-    # 5~6장 하이브리드 스토리형(표지 → 현장컷들 → 핵심요약 3줄 → 팔로우 엔딩): 총 약 16~19초
+    # 5~6장 하이브리드 스토리형(표지 → 현장컷들 → 핵심요약 3줄 → 팔로우 엔딩): 총 약 17~20초
     durs = [a.cover] + [a.each] * (len(frames) - 3) + [a.summary, a.ending]
 elif len(frames) == 4:
     durs = [a.cover, a.each, a.summary, a.ending]
